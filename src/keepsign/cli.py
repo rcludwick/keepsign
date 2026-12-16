@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import stat
 import sys
 import time
 
@@ -229,6 +230,24 @@ def cmd_sign(args, cfg: Config) -> int:
         note("no tools listed; add one with `keepsign add <name or path>`")
         return EXIT_OK
     try:
+        with state.sign_lock() as have_lock:
+            if not have_lock:
+                if args.auto:
+                    return EXIT_OK  # the run in progress covers it
+                fail("another `keepsign sign` is running; try again when it has finished")
+                return EXIT_FAILED
+            return sign_pass(args, cfg, note, change, fail)
+    except OSError as e:
+        fail(f"can't use the state folder {state.state_dir()}: {e}")
+        return EXIT_FAILED
+
+
+CSTEMP_MIN_AGE = 60  # seconds; a younger .cstemp may still be being written
+
+
+def sign_pass(args, cfg: Config, note, change, fail) -> int:
+    """One pass over the list; runs while holding the sign lock."""
+    try:
         sha1 = lookup_identity(cfg)
     except Timeout as e:
         fail(f"{e}; nothing signed")
@@ -282,10 +301,37 @@ def cmd_sign(args, cfg: Config) -> int:
                      "which already stays the same across upgrades (--force signs it anyway)")
                 failures.pop(tool.label, None)
                 continue
+            # codesign writes the new copy to <file>.cstemp, and a run that was
+            # cut off leaves it behind.
             leftover = real + ".cstemp"
-            if os.path.lexists(leftover):
-                # codesign's half-written copy from a run that was cut off.
-                os.unlink(leftover)
+            try:
+                st = os.lstat(leftover)
+            except FileNotFoundError:
+                st = None
+            except OSError as e:
+                fail(f"{tool.label}: can't check {leftover}: {e}; {real} left as it is")
+                failed = True
+                record_failure()
+                continue
+            if st is not None:
+                if not stat.S_ISREG(st.st_mode):
+                    fail(f"{tool.label}: {leftover} isn't a regular file (a symlink?); "
+                         f"remove it yourself if it's safe to. {real} left as it is")
+                    failed = True
+                    record_failure()
+                    continue
+                if time.time() - st.st_mtime < CSTEMP_MIN_AGE:
+                    note(f"{tool.label}: skipped for now: {leftover} is less than a minute "
+                         "old, so another codesign may be writing it")
+                    continue
+                try:
+                    os.unlink(leftover)
+                except OSError as e:
+                    fail(f"{tool.label}: can't remove the leftover {leftover}: {e}; "
+                         f"{real} left as it is")
+                    failed = True
+                    record_failure()
+                    continue
                 note(f"{tool.label}: removed a leftover {leftover}")
             r = sign(real, ident, sha1, cfg.timeout)
         except Timeout as e:

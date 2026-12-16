@@ -6,6 +6,8 @@ and ``KEEPSIGN_STATE`` names the folder outright).
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import tempfile
@@ -66,3 +68,22 @@ def save_failures(failures: dict[str, dict]) -> None:
         except OSError:
             pass
         raise
+
+
+@contextlib.contextmanager
+def sign_lock():
+    """Hold ``lock`` in the state folder for a whole sign pass. Yields True
+    when this run has it, False when another run does. Raises OSError if the
+    state folder can't be made."""
+    folder = state_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "lock", "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)

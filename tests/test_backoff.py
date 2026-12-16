@@ -22,6 +22,10 @@ def setup(env):
     return real
 
 
+def sig_of(path) -> list[str]:
+    return (path.parent / (path.name + ".sig")).read_text().split()
+
+
 def signs(env) -> int:
     return sum(c.startswith("codesign --force") for c in env.calls("codesign"))
 
@@ -82,13 +86,102 @@ def test_a_timeout_counts_as_a_failure(env):
     assert env.calls("codesign") == []
 
 
+def old_file(path, age=120):
+    path.write_bytes(b"half-written")
+    t = time.time() - age
+    os.utime(path, (t, t))
+
+
 def test_a_stale_cstemp_is_removed_before_signing(env):
     real = setup(env)
     stale = real.parent / "uv.cstemp"
-    stale.write_bytes(b"half-written")
+    old_file(stale)
     code, out, _ = env.run("sign")
     assert code == 0 and not stale.exists()
     assert "removed a leftover" in out
+    assert sig_of(real) == [SHA1, "uv"]
+
+
+def test_a_fresh_cstemp_is_left_alone_and_the_tool_waits(env):
+    """Less than a minute old: some codesign may still be writing it."""
+    real = setup(env)
+    fresh = real.parent / "uv.cstemp"
+    fresh.write_bytes(b"being written")
+    code, out, _ = env.run("sign")
+    assert code == 0 and fresh.exists()
+    assert "is less than a minute old" in out
+    assert signs(env) == 0
+
+
+def test_a_cstemp_symlink_is_never_followed_or_removed(env):
+    real = setup(env)
+    _, ruff = env.keg("ruff")
+    config.save(Config(tools=[Tool(name="uv"), Tool(name="ruff")]))
+    victim = env.root / "victim"
+    victim.write_text("keep me")
+    link = real.parent / "uv.cstemp"
+    link.symlink_to(victim)
+    code, _, err = env.run("sign")
+    assert code == 1 and "isn't a regular file" in err
+    assert link.is_symlink() and victim.read_text() == "keep me"
+    assert sig_of(ruff) == [SHA1, "ruff"]  # the run carried on
+    assert "uv" in state.load_failures()
+
+
+def test_a_cstemp_that_cant_be_removed_is_a_failure_not_a_crash(env, monkeypatch):
+    real = setup(env)
+    _, ruff = env.keg("ruff")
+    config.save(Config(tools=[Tool(name="uv"), Tool(name="ruff")]))
+    old_file(real.parent / "uv.cstemp")
+    import keepsign.cli as cli_mod
+    real_unlink = os.unlink
+
+    def deny(p, *a, **kw):
+        if str(p).endswith(".cstemp"):
+            raise PermissionError(13, "Permission denied", str(p))
+        return real_unlink(p, *a, **kw)
+
+    monkeypatch.setattr(cli_mod.os, "unlink", deny)
+    code, _, err = env.run("sign")
+    assert code == 1 and "can't remove" in err and "Permission denied" in err
+    assert sig_of(ruff) == [SHA1, "ruff"]
+    assert "uv" in state.load_failures()
+
+
+def hold_lock(env):
+    import fcntl
+    (env.root / "state").mkdir(exist_ok=True)
+    f = open(env.root / "state" / "lock", "a")
+    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    return f
+
+
+def test_a_second_run_by_hand_says_another_is_running(env):
+    setup(env)
+    held = hold_lock(env)
+    try:
+        code, _, err = env.run("sign")
+    finally:
+        held.close()
+    assert code == 1 and "another `keepsign sign` is running" in err
+    assert env.calls("codesign") == []
+
+
+def test_a_second_auto_run_exits_quietly(env):
+    setup(env)
+    held = hold_lock(env)
+    try:
+        code, out, err = env.run("sign", "--quiet", "--auto")
+    finally:
+        held.close()
+    assert (code, out, err) == (0, "", "")
+    assert env.calls() == []
+
+
+def test_the_lock_is_released_after_a_run(env):
+    real = setup(env)
+    env.run("sign", FAKE_CODESIGN_FAIL="1")
+    hold_lock(env).close()  # would raise if the run still held it
 
 
 def test_the_state_folder_follows_xdg_state_home(env, monkeypatch, tmp_path):
