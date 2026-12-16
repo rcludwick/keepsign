@@ -1,0 +1,60 @@
+import pytest
+
+from keepsign import config
+from keepsign.config import Config, ConfigError, Tool
+
+
+def test_missing_file_gives_defaults(env):
+    cfg = config.load()
+    assert cfg.identity == "keepsign local signing"
+    assert cfg.timeout == 20
+    assert cfg.tools == []
+
+
+def test_round_trip(env):
+    cfg = Config(identity='odd "name" \\ with\ttab', timeout=7.5, tools=[
+        Tool(name="uv"),
+        Tool(path="/opt/example/libexec/vfkit", identifier="vfkit"),
+        Tool(name="python3.13", identifier="python3"),
+    ])
+    path = config.save(cfg)
+    assert path == env.config
+    assert config.load() == cfg
+
+
+def test_whole_number_timeout_is_written_as_an_integer(env):
+    config.save(Config(timeout=20))
+    assert "timeout = 20\n" in env.config.read_text()
+
+
+def test_xdg_config_home_is_honoured(env, monkeypatch, tmp_path):
+    monkeypatch.delenv("KEEPSIGN_CONFIG")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    assert config.config_path() == tmp_path / "xdg" / "keepsign" / "config.toml"
+    monkeypatch.delenv("XDG_CONFIG_HOME")
+    assert config.config_path() == env.home / ".config" / "keepsign" / "config.toml"
+
+
+@pytest.mark.parametrize("body, message", [
+    ('identity = ""\n', "identity"),
+    ("timeout = 0\n", "timeout"),
+    ("timeout = true\n", "timeout"),
+    ('[[tool]]\nname = "uv"\npath = "/x/uv"\n', "exactly one"),
+    ("[[tool]]\n", "exactly one"),
+    ('[[tool]]\npath = "relative/uv"\n', "absolute"),
+    ('[[tool]]\nname = "a/b"\n', "can't contain"),
+    ("this is not toml\n", "can't read"),
+])
+def test_bad_config_is_reported(env, body, message):
+    env.config.parent.mkdir(parents=True)
+    env.config.write_text(body)
+    with pytest.raises(ConfigError, match=message):
+        config.load()
+    code, _, err = env.run("list")
+    assert code == 2 and message in err
+
+
+def test_pinned_identifier_is_the_name_as_written():
+    assert Tool(name="python3").pinned_identifier == "python3"
+    assert Tool(path="/opt/x/bin/vfkit").pinned_identifier == "vfkit"
+    assert Tool(name="uv", identifier="astral-uv").pinned_identifier == "astral-uv"
