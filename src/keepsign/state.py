@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from pathlib import Path
 
 # How long automatic runs leave a tool alone after it failed.
@@ -27,21 +28,41 @@ def _failures_file() -> Path:
     return state_dir() / "failures.json"
 
 
+def _valid(entry: object) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    t = entry.get("time")
+    return isinstance(t, (int, float)) and not isinstance(t, bool)
+
+
 def load_failures() -> dict[str, dict]:
-    """``{tool label: {"path": file, "time": epoch seconds, "logged": bool}}``.
-    A missing or unreadable file counts as no failures."""
+    """``{tool label: {"path": file, "stamp": ..., "time": epoch seconds,
+    "logged": bool}}``. A missing, unreadable or malformed file counts as no
+    failures, and entries without a numeric "time" are dropped."""
     try:
         data = json.loads(_failures_file().read_text())
     except (OSError, ValueError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str) and _valid(v)}
 
 
 def save_failures(failures: dict[str, dict]) -> None:
+    """Write the failures through a temp file in the same folder, then
+    rename it into place, so a reader never sees half a file."""
     path = _failures_file()
     if not failures and not path.exists():
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(failures, indent=2, sort_keys=True) + "\n")
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".failures-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(failures, indent=2, sort_keys=True) + "\n")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise

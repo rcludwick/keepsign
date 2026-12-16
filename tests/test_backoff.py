@@ -6,6 +6,7 @@ ever. So a run started by the agent (`sign --auto`) skips a tool that failed
 less than an hour ago, and says so once. Runs by hand always try."""
 
 import json
+import os
 import time
 
 from keepsign import config, state
@@ -96,3 +97,47 @@ def test_the_state_folder_follows_xdg_state_home(env, monkeypatch, tmp_path):
     assert state.state_dir() == tmp_path / "xs" / "keepsign"
     monkeypatch.delenv("XDG_STATE_HOME")
     assert state.state_dir() == env.home / ".local" / "state" / "keepsign"
+
+
+# ------------------------------------------------------------ the state file
+
+def test_a_corrupt_failures_file_counts_as_empty(env):
+    real = setup(env)
+    f = env.root / "state" / "failures.json"
+    f.parent.mkdir()
+    for body in ("{not json", "[1, 2]", '"text"', ""):
+        f.write_text(body)
+        assert state.load_failures() == {}
+    code, out, _ = env.run("sign", "--quiet", "--auto")
+    assert code == 0 and f"signed {real}" in out
+
+
+def test_bad_entries_are_dropped(env):
+    f = env.root / "state" / "failures.json"
+    f.parent.mkdir()
+    f.write_text(json.dumps({
+        "good": {"path": "/x", "time": 1.5},
+        "int-time": {"time": 2},
+        "no-time": {"path": "/x"},
+        "text-time": {"time": "soon"},
+        "bool-time": {"time": True},
+        "not-a-dict": [1],
+    }))
+    assert sorted(state.load_failures()) == ["good", "int-time"]
+
+
+def test_failures_are_written_atomically_beside_the_file(env, monkeypatch):
+    import tempfile as tf
+    made = []
+    real_mkstemp = tf.mkstemp
+
+    def spy(*a, **kw):
+        fd, name = real_mkstemp(*a, **kw)
+        made.append(name)
+        return fd, name
+
+    monkeypatch.setattr(state.tempfile, "mkstemp", spy)
+    state.save_failures({"uv": {"path": "/x", "time": 1.0}})
+    assert made and all(os.path.dirname(m) == str(env.root / "state") for m in made)
+    assert not any(os.path.exists(m) for m in made)
+    assert state.load_failures() == {"uv": {"path": "/x", "time": 1.0}}
