@@ -144,7 +144,10 @@ click **Always Allow**. The background job can't click anything, so this is
 the moment to answer.
 
 If an identity with that name already exists, `make-cert` refuses and tells
-you how to delete it; `--force` makes a second one anyway. `--name` picks a
+you how to delete it; `--force` makes a second one anyway. If it exists but
+macOS doesn't trust it (an earlier `make-cert` stopped before the trust
+step), delete it first with the command `make-cert` prints, then run
+`make-cert` again. `--name` picks a
 different name and records it in the config.
 
 ## Adding tools
@@ -464,7 +467,7 @@ uv run pytest
 
 The fakes are named through environment variables (`KEEPSIGN_CODESIGN`,
 `KEEPSIGN_SECURITY`, `KEEPSIGN_OPENSSL`, `KEEPSIGN_LAUNCHCTL`,
-`KEEPSIGN_LAUNCH_AGENTS`, `KEEPSIGN_CONFIG`), which you can also use to try
+`KEEPSIGN_LAUNCH_AGENTS`, `KEEPSIGN_CONFIG`, `KEEPSIGN_STATE`), which you can also use to try
 keepsign safely.
 
 ## License
