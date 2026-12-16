@@ -130,3 +130,27 @@ def test_a_job_that_wont_go_away_doesnt_hang(env, monkeypatch):
     env.run("install-agent")
     code, out, _ = env.run("install-agent", FAKE_BOOTOUT_LAG="100000")
     assert code == 1 and "Input/output error" in out
+
+
+def test_a_tool_reached_through_the_opt_links_also_watches_opt(env):
+    """`brew upgrade podman` re-points /opt/homebrew/opt/podman, which changes
+    /opt/homebrew/opt, not the folder the tool sits in."""
+    vfkit = env.brew / "Cellar" / "podman" / "6.2.1" / "libexec" / "podman" / "vfkit"
+    vfkit.parent.mkdir(parents=True)
+    vfkit.write_bytes(MACHO)
+    (env.brew / "opt").mkdir()
+    (env.brew / "opt" / "podman").symlink_to(env.brew / "Cellar" / "podman" / "6.2.1")
+    via_opt = env.brew / "opt" / "podman" / "libexec" / "podman" / "vfkit"
+    env.keg("uv")
+    config.save(Config(tools=[Tool(name="uv"), Tool(path=str(via_opt))]))
+    assert env.run("install-agent")[0] == 0
+    assert env.plist()["WatchPaths"] == [str(env.brew / "bin"), str(via_opt.parent), str(env.brew / "opt")]
+
+
+def test_an_opt_folder_without_a_cellar_beside_it_isnt_watched(env):
+    tool = env.root / "opt" / "thing" / "tool"
+    tool.parent.mkdir(parents=True)
+    tool.write_bytes(MACHO)
+    config.save(Config(tools=[Tool(path=str(tool))]))
+    env.run("install-agent")
+    assert env.plist()["WatchPaths"] == [str(tool.parent)]

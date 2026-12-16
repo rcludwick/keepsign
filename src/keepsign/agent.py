@@ -80,10 +80,24 @@ def watch_paths(cfg: Config) -> tuple[list[str], list[str]]:
         if p is None:
             missing.append(tool.label)
             continue
-        folder = os.path.dirname(p)
-        if folder not in paths:
-            paths.append(folder)
+        for folder in (os.path.dirname(p), homebrew_opt(p)):
+            if folder and folder not in paths:
+                paths.append(folder)
     return paths, missing
+
+
+def homebrew_opt(path: str) -> str | None:
+    """Homebrew's ``<prefix>/opt`` folder, if ``path`` goes through one of its
+    links (``/opt/homebrew/opt/podman/...``). An upgrade re-points that link,
+    which changes ``<prefix>/opt`` rather than the tool's own folder."""
+    parts = path.split(os.sep)
+    for i in range(len(parts) - 2, 0, -1):
+        if parts[i] == "opt":
+            prefix = os.sep.join(parts[:i]) or os.sep
+            opt = os.path.join(prefix, "opt")
+            if os.path.isdir(os.path.join(prefix, "Cellar")) and os.path.isdir(opt):
+                return opt
+    return None
 
 
 def build_plist(cfg: Config) -> tuple[dict, list[str]]:

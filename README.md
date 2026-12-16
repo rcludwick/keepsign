@@ -243,7 +243,9 @@ and loads it. launchd then runs `keepsign sign --quiet --auto`:
 
 - whenever one of the folders holding your listed tools changes, for
   example `/opt/homebrew/bin` after a `brew upgrade` re-points its symlinks,
-  or `~/.local/bin` after a `uv tool upgrade`;
+  or `~/.local/bin` after a `uv tool upgrade` (for a tool added by a path
+  through Homebrew's `/opt/homebrew/opt/…` links, `/opt/homebrew/opt` is
+  watched as well, since an upgrade re-points the link there);
 - once an hour, in case a change slipped past the folder watch;
 - at login.
 
@@ -253,9 +255,10 @@ you install it, since launchd would otherwise start it with a bare PATH.
 installed, so the watched folders always match the list. Its output goes to
 `~/Library/Logs/keepsign.log`.
 
-There is a short window after an upgrade, a few seconds at most, in which
-the new build hasn't been signed yet. If the tool happens to reach for a
-protected folder in that window, macOS asks once more.
+There is a window after an upgrade in which the new build hasn't been
+signed yet. It usually closes within seconds, when the folder watch fires;
+at worst it lasts until the hourly check. If the tool happens to reach for
+a protected folder in that window, macOS asks once more.
 
 If signing a tool fails (a keychain dialog nobody answered, say), the
 automatic runs leave that tool alone for an hour, and say so once in the
