@@ -228,7 +228,7 @@ def env(tmp_path, monkeypatch, capsys) -> Env:
             capsys=capsys, monkeypatch=monkeypatch)
 
     for k in list(os.environ):
-        if k.startswith(("KEEPSIGN_", "FAKE_")) or k == "XDG_CONFIG_HOME":
+        if k.startswith(("KEEPSIGN_", "FAKE_")) or k in ("XDG_CONFIG_HOME", "XDG_STATE_HOME"):
             monkeypatch.delenv(k)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", f"{brew / 'bin'}:/usr/bin:/bin")

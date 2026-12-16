@@ -1,4 +1,4 @@
-"""The launchd LaunchAgent that runs ``keepsign sign --quiet`` by itself.
+"""The launchd LaunchAgent that runs ``keepsign sign --quiet --auto`` by itself.
 
 It runs when one of the folders holding a listed tool changes (a
 ``brew upgrade`` re-points a symlink in ``/opt/homebrew/bin``), and hourly
@@ -65,8 +65,8 @@ def program_arguments() -> list[str]:
             from shutil import which
             argv0 = which(argv0) or argv0
         if os.path.isfile(argv0):
-            return [os.path.abspath(argv0), "sign", "--quiet"]
-    return [os.path.abspath(sys.executable), "-m", "keepsign", "sign", "--quiet"]
+            return [os.path.abspath(argv0), "sign", "--quiet", "--auto"]
+    return [os.path.abspath(sys.executable), "-m", "keepsign", "sign", "--quiet", "--auto"]
 
 
 def watch_paths(cfg: Config) -> tuple[list[str], list[str]]:

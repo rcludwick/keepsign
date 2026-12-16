@@ -25,7 +25,7 @@ def test_install_agent_writes_the_plist_and_loads_it(env):
     assert p["ThrottleInterval"] == 30
     args = p["ProgramArguments"]
     assert all(os.path.isabs(a) for a in args[:1])
-    assert args[-2:] == ["sign", "--quiet"]
+    assert args[-3:] == ["sign", "--quiet", "--auto"]
     log = str(env.home / "Library" / "Logs" / "keepsign.log")
     assert p["StandardOutPath"] == p["StandardErrorPath"] == log
     assert p["EnvironmentVariables"]["KEEPSIGN_CONFIG"] == str(env.config.resolve())
@@ -44,7 +44,7 @@ def test_program_arguments_use_the_keepsign_script(env, monkeypatch):
     script.parent.mkdir(parents=True)
     script.write_text("#!/bin/sh\n")
     monkeypatch.setattr(sys, "argv", [str(script), "install-agent"])
-    assert agent.program_arguments() == [str(script), "sign", "--quiet"]
+    assert agent.program_arguments() == [str(script), "sign", "--quiet", "--auto"]
 
 
 def test_program_arguments_found_on_path(env, monkeypatch):
@@ -52,13 +52,13 @@ def test_program_arguments_found_on_path(env, monkeypatch):
     script.write_text("#!/bin/sh\n")
     script.chmod(0o755)
     monkeypatch.setattr(sys, "argv", ["keepsign", "install-agent"])
-    assert agent.program_arguments() == [str(script), "sign", "--quiet"]
+    assert agent.program_arguments() == [str(script), "sign", "--quiet", "--auto"]
 
 
 def test_program_arguments_under_python_dash_m(env, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["/somewhere/keepsign/__main__.py"])
     args = agent.program_arguments()
-    assert args == [os.path.abspath(sys.executable), "-m", "keepsign", "sign", "--quiet"]
+    assert args == [os.path.abspath(sys.executable), "-m", "keepsign", "sign", "--quiet", "--auto"]
     assert os.path.isabs(args[0])
 
 

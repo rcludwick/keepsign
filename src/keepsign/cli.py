@@ -7,7 +7,7 @@ import os
 import sys
 import time
 
-from keepsign import __version__, agent, cert
+from keepsign import __version__, agent, cert, state
 from keepsign import config as config_mod
 from keepsign.config import Config, ConfigError, Tool
 from keepsign.signing import (
@@ -237,6 +237,9 @@ def cmd_sign(args, cfg: Config) -> int:
         fail(f"{no_identity_message(cfg)}; nothing signed")
         return EXIT_FAILED
 
+    failures = state.load_failures()
+    before = {k: dict(v) for k, v in failures.items()}
+    now = time.time()
     failed = False
     for tool in cfg.tools:
         ident = tool.pinned_identifier
@@ -250,27 +253,60 @@ def cmd_sign(args, cfg: Config) -> int:
         except Refused as e:
             note(f"{tool.label}: skipped: {e}")
             continue
+
+        # Automatic runs leave a tool alone for an hour after it failed
+        # (unless it is a new file), so a failure that touches a watched
+        # folder can't wake the agent again and again.
+        last = failures.get(tool.label)
+        if (args.auto and last and last.get("path") == real
+                and now - float(last.get("time", 0)) < state.BACKOFF_SECONDS):
+            if not last.get("logged"):
+                until = time.strftime("%H:%M", time.localtime(float(last["time"]) + state.BACKOFF_SECONDS))
+                failed_at = time.strftime("%H:%M", time.localtime(float(last["time"])))
+                fail(f"{tool.label}: failed at {failed_at}; automatic runs skip it until {until} "
+                     "(`keepsign sign` by hand tries at once)")
+                last["logged"] = True
+            continue
+
+        def record_failure() -> None:
+            failures[tool.label] = {"path": real, "time": time.time(), "logged": False}
+
         try:
             if is_signed_with(real, ident, sha1, cfg.timeout):
                 note(f'{tool.label}: {real} is already signed with "{cfg.identity}"')
+                failures.pop(tool.label, None)
                 continue
             sig = describe_signature(real, cfg.identity, cfg.timeout)
             if sig.vendor and not args.force:
                 note(f"{tool.label}: skipped {real}: it carries a {sig.describe()} signature, "
                      "which already stays the same across upgrades (--force signs it anyway)")
+                failures.pop(tool.label, None)
                 continue
+            leftover = real + ".cstemp"
+            if os.path.lexists(leftover):
+                # codesign's half-written copy from a run that was cut off.
+                os.unlink(leftover)
+                note(f"{tool.label}: removed a leftover {leftover}")
             r = sign(real, ident, sha1, cfg.timeout)
         except Timeout as e:
             fail(f"{tool.label}: {e}; {real} left as it is")
             failed = True
+            record_failure()
             continue
         if r.returncode == 0:
             change(f'{tool.label}: signed {real} with "{cfg.identity}" as "{ident}" '
                    f"(was {sig.describe()}); macOS asks once more, then remembers")
+            failures.pop(tool.label, None)
         else:
             detail = (r.stderr or r.stdout).strip()
             fail(f"{tool.label}: could not sign {real}" + (f": {detail}" if detail else ""))
             failed = True
+            record_failure()
+    if failures != before:
+        try:
+            state.save_failures(failures)
+        except OSError as e:
+            fail(f"can't save {state.state_dir()}: {e}")
     return EXIT_FAILED if failed else EXIT_OK
 
 
@@ -328,6 +364,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--quiet", action="store_true", help="print only what changed and failures")
     s.add_argument("--force", action="store_true",
                    help="also sign tools that carry a Developer ID or Apple signature")
+    s.add_argument("--auto", action="store_true",
+                   help="for the launchd agent: skip a tool that failed less than an hour ago")
     s.set_defaults(func=cmd_sign)
 
     s = sub.add_parser("install-agent", help="re-sign automatically after upgrades (launchd)")

@@ -239,7 +239,7 @@ keepsign install-agent
 ```
 
 This writes a launchd job, `~/Library/LaunchAgents/com.github.rcludwick.keepsign.plist`,
-and loads it. launchd then runs `keepsign sign --quiet`:
+and loads it. launchd then runs `keepsign sign --quiet --auto`:
 
 - whenever one of the folders holding your listed tools changes, for
   example `/opt/homebrew/bin` after a `brew upgrade` re-points its symlinks,
@@ -256,6 +256,18 @@ installed, so the watched folders always match the list. Its output goes to
 There is a short window after an upgrade, a few seconds at most, in which
 the new build hasn't been signed yet. If the tool happens to reach for a
 protected folder in that window, macOS asks once more.
+
+If signing a tool fails (a keychain dialog nobody answered, say), the
+automatic runs leave that tool alone for an hour, and say so once in the
+log. Without that, a failed attempt that touches a watched folder would wake
+the job again, and fail again, every 30 seconds. It doesn't matter whether
+launchd started the run because of a folder change or the hourly timer: the
+`--auto` flag the job passes is what turns this on, and it is simply "at
+most one try per tool per hour after a failure". The next try comes from the
+first run after the hour is up, which is the hourly one at the latest. A new
+build of the tool (a different file) is tried at once, and a
+`keepsign sign` you run by hand always tries everything. The failure times
+are kept in `~/.local/state/keepsign/failures.json`.
 
 `keepsign uninstall-agent` unloads the job and deletes its file.
 
@@ -405,10 +417,10 @@ then left as it was, and the next run tries again.
    security delete-identity -Z <SHA-1> -t ~/Library/Keychains/login.keychain-db
    ```
 
-4. Remove keepsign's config and log, and keepsign itself:
+4. Remove keepsign's config, state and log, and keepsign itself:
 
    ```bash
-   rm -rf ~/.config/keepsign ~/Library/Logs/keepsign.log && uv tool uninstall keepsign
+   rm -rf ~/.config/keepsign ~/.local/state/keepsign ~/Library/Logs/keepsign.log && uv tool uninstall keepsign
    ```
 
    (or `pipx uninstall keepsign`).
@@ -426,7 +438,7 @@ off.
 | `keepsign remove <name or path>` | takes a tool off the list |
 | `keepsign list` | shows the list |
 | `keepsign status` | shows how each listed tool is signed and whether it needs signing |
-| `keepsign sign [--quiet] [--force]` | signs every listed tool that needs it |
+| `keepsign sign [--quiet] [--force] [--auto]` | signs every listed tool that needs it (`--auto` is for the launchd job) |
 | `keepsign install-agent` | installs the launchd job that re-signs after upgrades |
 | `keepsign uninstall-agent` | removes that job |
 
