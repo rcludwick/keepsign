@@ -52,6 +52,16 @@ class Config:
     tools: list[Tool] = field(default_factory=list)
 
 
+def identifier_problem(identifier: str) -> str | None:
+    """Why ``identifier`` can't go into a code requirement
+    (``identifier "<id>" and ...``), or None if it can."""
+    if '"' in identifier or "\\" in identifier:
+        return "contains a quote or a backslash"
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in identifier):
+        return "contains a control character"
+    return None
+
+
 def config_path() -> Path:
     explicit = os.environ.get("KEEPSIGN_CONFIG")
     if explicit:
@@ -98,7 +108,13 @@ def load(path: Path | None = None) -> Config:
             raise ConfigError(f"{path}: tool #{i}: a name can't contain '/'; use path")
         if tpath is not None and not os.path.isabs(os.path.expanduser(tpath)):
             raise ConfigError(f"{path}: tool #{i}: path must be absolute")
-        cfg.tools.append(Tool(name=name, path=tpath, identifier=ident))
+        tool = Tool(name=name, path=tpath, identifier=ident)
+        problem = identifier_problem(tool.pinned_identifier)
+        if problem:
+            raise ConfigError(f"{path}: tool #{i}: the identifier {tool.pinned_identifier!r} "
+                              f"{problem}; set identifier to something plain, such as "
+                              '"my-tool"')
+        cfg.tools.append(tool)
     return cfg
 
 

@@ -86,3 +86,25 @@ def test_saving_writes_through_a_symlinked_config(env):
     config.save(Config(tools=[Tool(name="uv")]))
     assert env.config.is_symlink()
     assert config.load(target).tools == [Tool(name="uv")]
+
+
+@pytest.mark.parametrize("ident", ['a"b', "a\\\\b", "a\\u0001b", "a\\tb"])
+def test_an_identifier_that_would_break_the_requirement_is_rejected(env, ident):
+    env.config.parent.mkdir(parents=True)
+    env.config.write_text(f'[[tool]]\nname = "uv"\nidentifier = "{ident}"\n')
+    with pytest.raises(ConfigError, match="identifier"):
+        config.load()
+
+
+def test_a_name_used_as_the_identifier_is_checked_too(env):
+    env.config.parent.mkdir(parents=True)
+    env.config.write_text('[[tool]]\nname = "u\\"v"\n')
+    with pytest.raises(ConfigError, match="identifier"):
+        config.load()
+
+
+def test_add_rejects_a_bad_identifier(env):
+    env.keg("uv")
+    code, _, err = env.run("add", "uv", "--identifier", 'u"v')
+    assert code == 2 and "identifier" in err
+    assert not env.config.exists()

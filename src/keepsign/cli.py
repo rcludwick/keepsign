@@ -119,6 +119,11 @@ def cmd_add(args, cfg: Config) -> int:
     if find_tool(cfg, target) is not None:
         print(f"{tool.label} is already listed")
         return EXIT_OK
+    problem = config_mod.identifier_problem(tool.pinned_identifier)
+    if problem:
+        err(f"the identifier {tool.pinned_identifier!r} {problem}; choose a plain one with "
+            "--identifier; nothing added")
+        return EXIT_USAGE
     try:
         if tool.path is not None:
             check_location(tool.path)
