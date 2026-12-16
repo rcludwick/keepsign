@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import plistlib
 import sys
+import time
 from pathlib import Path
 
 from keepsign import config as config_mod
@@ -20,6 +21,14 @@ LABEL = "com.github.rcludwick.keepsign"
 START_INTERVAL = 3600
 THROTTLE_INTERVAL = 30
 LAUNCHCTL_TIMEOUT = 30.0
+# bootout returns before launchd has removed the job, and a bootstrap while
+# it is still there fails with error 5. So keepsign waits (up to
+# GONE_TIMEOUT) for `launchctl print` to stop finding it, then tries the
+# bootstrap a few times.
+GONE_TIMEOUT = 5.0
+POLL_INTERVAL = 0.1
+BOOTSTRAP_TRIES = 5
+RETRY_SLEEP = 0.5
 
 
 def launchctl_cmd() -> str:
@@ -109,6 +118,21 @@ def _launchctl(*args: str) -> tuple[int, str]:
     return r.returncode, (r.stderr or r.stdout).strip()
 
 
+def is_loaded() -> bool:
+    """True when launchd has the job (``launchctl print`` finds it)."""
+    rc, _ = _launchctl("print", f"gui/{os.getuid()}/{LABEL}")
+    return rc == 0
+
+
+def wait_until_gone() -> bool:
+    deadline = time.monotonic() + GONE_TIMEOUT
+    while is_loaded():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(POLL_INTERVAL)
+    return True
+
+
 def install(cfg: Config) -> tuple[bool, list[str], list[str]]:
     """Write the plist and (re)load it. Returns (ok, messages, missing)."""
     plist, missing = build_plist(cfg)
@@ -122,7 +146,13 @@ def install(cfg: Config) -> tuple[bool, list[str], list[str]]:
 
     domain = f"gui/{os.getuid()}"
     _launchctl("bootout", f"{domain}/{LABEL}")  # not loaded yet is fine
-    rc, msg = _launchctl("bootstrap", domain, str(path))
+    wait_until_gone()
+    for attempt in range(BOOTSTRAP_TRIES):
+        if attempt:
+            time.sleep(RETRY_SLEEP)
+        rc, msg = _launchctl("bootstrap", domain, str(path))
+        if rc == 0:
+            break
     messages = [f"wrote {path}"]
     if rc != 0:
         messages.append(f"launchctl bootstrap failed: {msg}" if msg else "launchctl bootstrap failed")

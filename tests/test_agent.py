@@ -33,6 +33,7 @@ def test_install_agent_writes_the_plist_and_loads_it(env):
     uid = os.getuid()
     assert env.calls("launchctl") == [
         f"launchctl bootout gui/{uid}/{LABEL}",
+        f"launchctl print gui/{uid}/{LABEL}",
         f"launchctl bootstrap gui/{uid} {env.agents / (LABEL + '.plist')}",
     ]
     assert "loaded" in out
@@ -69,14 +70,6 @@ def test_a_tool_not_on_path_is_left_out_of_watch_paths(env):
     assert env.plist()["WatchPaths"] == [str(env.brew / "bin")]
 
 
-def test_a_failed_bootstrap_is_reported(env):
-    (env.bin / "launchctl").write_text(
-        '#!/bin/bash\necho "launchctl $*" >> "$FAKE_LOG"\n'
-        '[ "$1" = bootstrap ] && { echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; }\nexit 0\n')
-    code, out, _ = env.run("install-agent")
-    assert code == 1 and "Input/output error" in out
-
-
 def test_uninstall_agent(env):
     env.run("install-agent")
     assert agent.is_installed()
@@ -84,7 +77,7 @@ def test_uninstall_agent(env):
     code, out, _ = env.run("uninstall-agent")
     assert code == 0 and "removed" in out
     assert not agent.is_installed()
-    assert env.calls("launchctl") == [f"launchctl bootout gui/{os.getuid()}/{LABEL}"]
+    assert env.calls("launchctl")[0] == f"launchctl bootout gui/{os.getuid()}/{LABEL}"
     code, out, _ = env.run("uninstall-agent")
     assert code == 0 and "no agent installed" in out
 
@@ -92,4 +85,48 @@ def test_uninstall_agent(env):
 def test_status_shows_the_agent(env):
     env.run("install-agent")
     _, out, _ = env.run("status")
-    assert "agent:    installed" in out
+    assert "agent:    installed and loaded" in out
+
+
+def test_status_shows_an_agent_that_isnt_loaded(env):
+    env.run("install-agent")
+    (env.root / "launchd-loaded").unlink()  # launchd lost it, say after a failed bootstrap
+    _, out, _ = env.run("status")
+    assert "agent:    installed but not loaded" in out
+    assert "keepsign install-agent" in out
+
+
+def test_reinstall_waits_for_the_old_job_to_go(env, monkeypatch):
+    """bootout returns before launchd has removed the job; a bootstrap straight
+    after it fails with error 5, so keepsign waits until print can't find it."""
+    monkeypatch.setattr(agent, "POLL_INTERVAL", 0.01)
+    assert env.run("install-agent")[0] == 0
+    env.clear_calls()
+    code, out, _ = env.run("install-agent", FAKE_BOOTOUT_LAG="3")
+    assert code == 0, out
+    calls = [c.split()[1] for c in env.calls("launchctl")]
+    assert calls == ["bootout", "print", "print", "print", "print", "bootstrap"]
+    assert (env.root / "launchd-loaded").read_text().strip() == "loaded"
+
+
+def test_bootstrap_is_retried(env, monkeypatch):
+    monkeypatch.setattr(agent, "RETRY_SLEEP", 0)
+    code, out, _ = env.run("install-agent", FAKE_BOOTSTRAP_FAILS="2")
+    assert code == 0, out
+    assert [c.split()[1] for c in env.calls("launchctl")].count("bootstrap") == 3
+
+
+def test_bootstrap_gives_up_after_a_few_tries(env, monkeypatch):
+    monkeypatch.setattr(agent, "RETRY_SLEEP", 0)
+    code, out, _ = env.run("install-agent", FAKE_BOOTSTRAP_FAILS="99")
+    assert code == 1 and "Input/output error" in out
+    assert [c.split()[1] for c in env.calls("launchctl")].count("bootstrap") == agent.BOOTSTRAP_TRIES
+
+
+def test_a_job_that_wont_go_away_doesnt_hang(env, monkeypatch):
+    monkeypatch.setattr(agent, "POLL_INTERVAL", 0.01)
+    monkeypatch.setattr(agent, "GONE_TIMEOUT", 0.2)
+    monkeypatch.setattr(agent, "RETRY_SLEEP", 0)
+    env.run("install-agent")
+    code, out, _ = env.run("install-agent", FAKE_BOOTOUT_LAG="100000")
+    assert code == 1 and "Input/output error" in out

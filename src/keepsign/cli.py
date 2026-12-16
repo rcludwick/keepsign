@@ -166,7 +166,14 @@ def cmd_status(args, cfg: Config) -> int:
     except Timeout as e:
         ident = f'"{cfg.identity}" (unknown: {e})'
     print(f"identity: {ident}")
-    print(f"agent:    {'installed (' + str(agent.plist_path()) + ')' if agent.is_installed() else 'not installed'}")
+    if not agent.is_installed():
+        agent_state = "not installed"
+    elif agent.is_loaded():
+        agent_state = f"installed and loaded ({agent.plist_path()})"
+    else:
+        agent_state = (f"installed but not loaded ({agent.plist_path()} exists, but launchd "
+                       "doesn't have the job; run `keepsign install-agent` again)")
+    print(f"agent:    {agent_state}")
     if not cfg.tools:
         print("\nno tools listed; add one with `keepsign add <name or path>`")
         return EXIT_OK

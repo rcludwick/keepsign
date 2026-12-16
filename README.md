@@ -268,7 +268,7 @@ signed now and whether it needs signing. It never changes anything.
 $ keepsign status
 config:   ~/.config/keepsign/config.toml
 identity: "keepsign local signing" (0123456789abcdef0123456789abcdef01234567)
-agent:    installed (~/Library/LaunchAgents/com.github.rcludwick.keepsign.plist)
+agent:    installed and loaded (~/Library/LaunchAgents/com.github.rcludwick.keepsign.plist)
 
 uv
   path:          /opt/homebrew/Cellar/uv/0.13.16/bin/uv  (via /opt/homebrew/bin/uv)

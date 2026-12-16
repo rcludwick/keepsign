@@ -99,8 +99,37 @@ done
 exit 0
 """
 
+# launchctl: a job is loaded while the file $FAKE_LAUNCHD exists. bootout is
+# asynchronous, as in launchd: with FAKE_BOOTOUT_LAG=N the job stays visible
+# to the next N `print` calls (and bootstrap fails with error 5 meanwhile).
+# FAKE_BOOTSTRAP_FAILS=N makes the first N bootstraps fail with error 5 anyway.
 LAUNCHCTL = r"""#!/bin/bash
 echo "launchctl $*" >> "$FAKE_LOG"
+state="$FAKE_LAUNCHD"
+case "$1" in
+  print)
+    if [ -f "$state" ]; then
+      n=$(cat "$state")
+      [ "$n" = loaded ] && { echo "$2 = { state = waiting }"; exit 0; }
+      if [ "$n" -gt 0 ]; then echo $((n - 1)) > "$state"; echo "$2 = { state = exiting }"; exit 0; fi
+      rm -f "$state"
+    fi
+    echo "Bad request." >&2; echo "Could not find service in domain for user gui" >&2; exit 113 ;;
+  bootout)
+    [ -f "$state" ] || { echo "Boot-out failed: 3: No such process" >&2; exit 3; }
+    lag="${FAKE_BOOTOUT_LAG:-0}"
+    if [ "$lag" = 0 ]; then rm -f "$state"; else echo "$lag" > "$state"; fi
+    exit 0 ;;
+  bootstrap)
+    fails="${FAKE_BOOTSTRAP_FAILS:-0}"
+    done_file="$state.bootstrap-fails"
+    used=$(cat "$done_file" 2>/dev/null || echo 0)
+    if [ -f "$state" ] || [ "$used" -lt "$fails" ]; then
+      echo $((used + 1)) > "$done_file"
+      echo "Bootstrap failed: 5: Input/output error" >&2; exit 5
+    fi
+    echo loaded > "$state"; exit 0 ;;
+esac
 exit 0
 """
 
@@ -211,6 +240,7 @@ def env(tmp_path, monkeypatch, capsys) -> Env:
     monkeypatch.setenv("KEEPSIGN_OPENSSL", str(fakes / "openssl"))
     monkeypatch.setenv("KEEPSIGN_LAUNCHCTL", str(fakes / "launchctl"))
     monkeypatch.setenv("KEEPSIGN_STATE", str(root / "state"))
+    monkeypatch.setenv("FAKE_LAUNCHD", str(root / "launchd-loaded"))
     tmp = root / "tmp"
     tmp.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(tmp))
