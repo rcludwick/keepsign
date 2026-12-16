@@ -242,6 +242,16 @@ def cmd_sign(args, cfg: Config) -> int:
         return EXIT_FAILED
 
 
+def file_stamp(path: str) -> list[int] | None:
+    """What identifies this particular file: [mtime in ns, size]. An upgrade
+    that overwrites the file in place changes it."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return [st.st_mtime_ns, st.st_size]
+
+
 CSTEMP_MIN_AGE = 60  # seconds; a younger .cstemp may still be being written
 
 
@@ -258,6 +268,9 @@ def sign_pass(args, cfg: Config, note, change, fail) -> int:
 
     failures = state.load_failures()
     before = {k: dict(v) for k, v in failures.items()}
+    listed = {t.label for t in cfg.tools}
+    for label in [k for k in failures if k not in listed]:
+        del failures[label]  # no longer in the config
     now = time.time()
     failed = False
     for tool in cfg.tools:
@@ -274,11 +287,13 @@ def sign_pass(args, cfg: Config, note, change, fail) -> int:
             continue
 
         # Automatic runs leave a tool alone for an hour after it failed
-        # (unless it is a new file), so a failure that touches a watched
-        # folder can't wake the agent again and again.
+        # (unless the file has changed since), so a failure that touches a
+        # watched folder can't wake the agent again and again. The minute's
+        # margin lets the hourly run retry even if launchd fires it early.
         last = failures.get(tool.label)
         if (args.auto and last and last.get("path") == real
-                and now - float(last.get("time", 0)) < state.BACKOFF_SECONDS):
+                and last.get("stamp") == file_stamp(real)
+                and now - float(last["time"]) < state.BACKOFF_SECONDS - 60):
             if not last.get("logged"):
                 until = time.strftime("%H:%M", time.localtime(float(last["time"]) + state.BACKOFF_SECONDS))
                 failed_at = time.strftime("%H:%M", time.localtime(float(last["time"])))
@@ -288,7 +303,8 @@ def sign_pass(args, cfg: Config, note, change, fail) -> int:
             continue
 
         def record_failure() -> None:
-            failures[tool.label] = {"path": real, "time": time.time(), "logged": False}
+            failures[tool.label] = {"path": real, "stamp": file_stamp(real),
+                                    "time": time.time(), "logged": False}
 
         try:
             if is_signed_with(real, ident, sha1, cfg.timeout):

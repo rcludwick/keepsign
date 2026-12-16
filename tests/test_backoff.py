@@ -234,3 +234,42 @@ def test_failures_are_written_atomically_beside_the_file(env, monkeypatch):
     assert made and all(os.path.dirname(m) == str(env.root / "state") for m in made)
     assert not any(os.path.exists(m) for m in made)
     assert state.load_failures() == {"uv": {"path": "/x", "time": 1.0}}
+
+
+# --------------------------------------------------------- what counts as new
+
+def test_an_in_place_upgrade_is_tried_at_once(env):
+    """Some installers overwrite the file where it is (same path, new file),
+    so the path alone can't tell an upgrade apart."""
+    real = setup(env)
+    env.run("sign", "--quiet", "--auto", FAKE_CODESIGN_FAIL="1")
+    real.write_bytes(real.read_bytes() + b"new build")
+    code, out, _ = env.run("sign", "--quiet", "--auto")
+    assert code == 0 and f"signed {real}" in out
+
+
+def test_the_failure_entry_records_the_files_identity(env):
+    real = setup(env)
+    env.run("sign", "--quiet", "--auto", FAKE_CODESIGN_FAIL="1")
+    st = real.stat()
+    assert state.load_failures()["uv"]["stamp"] == [st.st_mtime_ns, st.st_size]
+
+
+def test_the_hourly_run_firing_a_little_early_still_retries(env):
+    """StartInterval can fire a few seconds short of the hour; that run must
+    not be skipped, or the next try would come two hours after the failure."""
+    real = setup(env)
+    env.run("sign", "--quiet", "--auto", FAKE_CODESIGN_FAIL="1")
+    failures = state.load_failures()
+    failures["uv"]["time"] -= 3590
+    state.save_failures(failures)
+    code, out, _ = env.run("sign", "--quiet", "--auto")
+    assert code == 0 and f"signed {real}" in out
+
+
+def test_failures_for_tools_no_longer_listed_are_pruned(env):
+    setup(env)
+    state.save_failures({"gone": {"path": "/x", "time": time.time()},
+                         "uv": {"path": "/y", "time": time.time()}})
+    env.run("sign")
+    assert "gone" not in state.load_failures()
