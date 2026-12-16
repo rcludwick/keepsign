@@ -1,0 +1,36 @@
+[project]
+name = "keepsign"
+version = "0.1.0"
+description = "Sign command-line tools with your own local certificate so macOS remembers its privacy answers across upgrades."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Rob Ludwick" }]
+requires-python = ">=3.11"
+dependencies = []
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+    "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage = "https://github.com/rcludwick/keepsign"
+
+[project.scripts]
+keepsign = "keepsign.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/keepsign"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
