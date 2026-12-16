@@ -83,3 +83,13 @@ def test_make_cert_with_a_name_records_it_in_the_config(env):
     assert code == 0
     assert config.load().identity == "My Signing"
     assert "-subj /CN=My Signing" in env.calls("openssl")[0]
+
+
+def test_the_delete_hint_is_quoted_for_the_shell(env, monkeypatch):
+    home = env.root / "my home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    env.identities((SHA1, IDENTITY))
+    _, _, err = env.run("make-cert")
+    keychain = home / "Library" / "Keychains" / "login.keychain-db"
+    assert f"security delete-identity -Z {SHA1} -t '{keychain}'" in err

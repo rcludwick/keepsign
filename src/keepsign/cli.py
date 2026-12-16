@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import stat
 import sys
 import time
@@ -24,7 +25,8 @@ def err(msg: str) -> None:
 
 
 def delete_hint(sha1: str) -> str:
-    return f"security delete-identity -Z {sha1} -t {cert.login_keychain()}"
+    return (f"security delete-identity -Z {shlex.quote(sha1)} "
+            f"-t {shlex.quote(cert.login_keychain())}")
 
 
 def no_identity_message(cfg: Config) -> str:
