@@ -364,6 +364,13 @@ point.
   unless you pass `--force`. Their designated requirement is already stable
   across upgrades, and re-signing them would throw away their notarization.
 
+  **Be careful with `--force`.** Some vendor-signed programs carry
+  *restricted* entitlements, which macOS honours only under the vendor's
+  own signature, or use *library validation*, which lets them load only
+  libraries signed by the same team. Re-signed with your certificate, such a
+  program keeps those settings but no longer qualifies for them, and macOS
+  kills it the moment it starts. If that happens, reinstall the tool.
+
 ### What your own certificate is not
 
 Your certificate is trusted by your Mac only, and only for code signing. It
