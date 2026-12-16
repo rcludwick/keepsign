@@ -454,7 +454,11 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as e:
         err(str(e))
         return EXIT_USAGE
-    return args.func(args, cfg)
+    try:
+        return args.func(args, cfg)
+    except ConfigError as e:  # saving the config failed
+        err(str(e))
+        return EXIT_USAGE
 
 
 if __name__ == "__main__":

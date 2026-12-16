@@ -1,3 +1,5 @@
+import stat
+
 import pytest
 
 from keepsign import config
@@ -108,3 +110,26 @@ def test_add_rejects_a_bad_identifier(env):
     code, _, err = env.run("add", "uv", "--identifier", 'u"v')
     assert code == 2 and "identifier" in err
     assert not env.config.exists()
+
+
+def test_a_new_config_is_private(env):
+    config.save(Config())
+    assert stat.S_IMODE(env.config.stat().st_mode) == 0o600
+
+
+def test_saving_keeps_the_files_mode(env):
+    config.save(Config())
+    env.config.chmod(0o644)
+    config.save(Config(tools=[Tool(name="uv")]))
+    assert stat.S_IMODE(env.config.stat().st_mode) == 0o644
+
+
+def test_a_config_that_cant_be_written_is_a_clear_error(env):
+    env.keg("uv")
+    env.config.parent.mkdir(parents=True)
+    env.config.parent.chmod(0o500)
+    try:
+        code, _, err = env.run("add", "uv")
+    finally:
+        env.config.parent.chmod(0o700)
+    assert code == 2 and "can't write" in err and "Traceback" not in err

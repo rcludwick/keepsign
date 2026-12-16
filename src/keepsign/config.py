@@ -9,6 +9,8 @@ two keys and a list of tables.
 from __future__ import annotations
 
 import os
+import stat
+import tempfile
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -156,12 +158,32 @@ def dumps(cfg: Config) -> str:
 
 
 def save(cfg: Config, path: Path | None = None) -> Path:
+    """Write the config through a temp file and rename it into place,
+    keeping the existing file's mode (0600 for a new file). Raises
+    ConfigError when it can't be written."""
     path = path or config_path()
     # A symlinked config (say, from a dotfiles repo) is written through:
     # replace the file it points at, not the link.
     path = Path(os.path.realpath(path))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(dumps(cfg), encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+    except FileNotFoundError:
+        mode = 0o600
+    except OSError as e:
+        raise ConfigError(f"can't write {path}: {e}") from e
+    tmp = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}-", suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(dumps(cfg))
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except OSError as e:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        raise ConfigError(f"can't write {path}: {e}") from e
     return path
