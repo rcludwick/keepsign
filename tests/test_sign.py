@@ -108,7 +108,7 @@ def test_signs_the_real_file_behind_the_symlink(env):
     assert code == 0, err
     assert f"signed {real}" in out and "was ad-hoc" in out
     assert env.calls("codesign") == [
-        f'codesign --verify -R=identifier "uv" and certificate leaf = H"{SHA1}" {real}',
+        f'codesign --verify -R =identifier "uv" and certificate leaf = H"{SHA1}" {real}',
         f"codesign -dv --verbose=2 {real}",
         f"codesign --force --sign {SHA1} --identifier uv "
         f"--preserve-metadata=entitlements,flags,runtime {real}",
@@ -126,7 +126,7 @@ def test_already_signed_is_skipped(env):
     code, out, _ = env.run("sign")
     assert code == 0 and "already signed" in out
     assert env.calls("codesign") == [
-        f'codesign --verify -R=identifier "uv" and certificate leaf = H"{SHA1}" {real}']
+        f'codesign --verify -R =identifier "uv" and certificate leaf = H"{SHA1}" {real}']
 
 
 def test_quiet_prints_nothing_when_nothing_changed(env):

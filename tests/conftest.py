@@ -21,7 +21,7 @@ MACHO = bytes.fromhex("cffaedfe") + b"\0" * 60  # a 64-bit Mach-O header, as far
 
 # codesign: a file's signature is kept beside it in <file>.sig as
 # "<sha1> <identifier>" (no .sig: ad hoc, as the linker leaves it).
-#   --verify -R=<req> f   passes when <req> names both
+#   --verify -R =<req> f  passes when <req> is exactly the keepsign requirement for both
 #   -dv --verbose=2 f     prints <file>.dv if there is one (a vendor signature),
 #                         else describes the .sig or an ad-hoc signature
 #   --force --sign H --identifier I ... f   writes "H I" to f.sig
@@ -35,7 +35,7 @@ case "$1" in
   --verify)
     if [ -s "$f.sig" ]; then
       read -r h i < "$f.sig"
-      [[ "$2" == *"identifier \"$i\" and certificate leaf = H\"$h\""* ]] && exit 0
+      [ "$2" = -R ] && [ "$3" = "=identifier \"$i\" and certificate leaf = H\"$h\"" ] && exit 0
     fi
     echo "$f: test-requirement: code failed to satisfy specified code requirement(s)" >&2
     exit 3 ;;

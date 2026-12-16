@@ -254,7 +254,7 @@ def requirement(identifier: str, sha1: str) -> str:
 def is_signed_with(path: str, identifier: str, sha1: str, timeout: float) -> bool:
     """True when ``path`` is validly signed by the certificate ``sha1`` under
     ``identifier``: exactly the requirement macOS will remember."""
-    r = run_bounded([codesign_cmd(), "--verify", f"-R={requirement(identifier, sha1)}", path],
+    r = run_bounded([codesign_cmd(), "--verify", "-R", "=" + requirement(identifier, sha1), path],
                     timeout, "codesign --verify")
     return r.returncode == 0
 
