@@ -74,3 +74,15 @@ def test_the_guard_stops_a_test_without_the_env_fixture():
     from keepsign.signing import run_bounded
     with pytest.raises(pytest.fail.Exception, match="refusing to run"):
         run_bounded(["/usr/bin/true"], 5)
+
+
+def test_saving_writes_through_a_symlinked_config(env):
+    """A config kept in a dotfiles repo and linked into place stays a link."""
+    target = env.root / "dotfiles" / "keepsign.toml"
+    target.parent.mkdir()
+    target.write_text('identity = "keepsign local signing"\n')
+    env.config.parent.mkdir(parents=True)
+    env.config.symlink_to(target)
+    config.save(Config(tools=[Tool(name="uv")]))
+    assert env.config.is_symlink()
+    assert config.load(target).tools == [Tool(name="uv")]

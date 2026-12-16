@@ -141,6 +141,9 @@ def dumps(cfg: Config) -> str:
 
 def save(cfg: Config, path: Path | None = None) -> Path:
     path = path or config_path()
+    # A symlinked config (say, from a dotfiles repo) is written through:
+    # replace the file it points at, not the link.
+    path = Path(os.path.realpath(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(dumps(cfg), encoding="utf-8")
