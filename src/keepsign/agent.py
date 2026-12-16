@@ -69,6 +69,39 @@ def program_arguments() -> list[str]:
     return [os.path.abspath(sys.executable), "-m", "keepsign", "sign", "--quiet", "--auto"]
 
 
+def venv_of(args: list[str]) -> str | None:
+    """The virtual environment the recorded program runs from, or None."""
+    if args[1:3] == ["-m", "keepsign"]:
+        return sys.prefix if sys.prefix != sys.base_prefix else None
+    folder = os.path.dirname(os.path.dirname(os.path.realpath(args[0])))
+    return folder if os.path.isfile(os.path.join(folder, "pyvenv.cfg")) else None
+
+
+def is_installed_tool(venv: str) -> bool:
+    """True for keepsign's own environment made by ``uv tool install``
+    (``.../tools/keepsign``) or pipx (``.../venvs/keepsign``)."""
+    return (os.path.basename(venv) == "keepsign"
+            and os.path.basename(os.path.dirname(venv)) in ("tools", "venvs"))
+
+
+def environment_warnings(args: list[str]) -> list[str]:
+    warnings = []
+    active = os.environ.get("VIRTUAL_ENV")
+    if active:
+        warnings.append(
+            f"VIRTUAL_ENV is set ({active}): the agent records this shell's PATH, venv "
+            "included, so a tool listed by name may be found in that venv. Consider "
+            "running install-agent again from a shell without a venv active")
+    venv = venv_of(args)
+    if venv and not is_installed_tool(venv):
+        warnings.append(
+            f"the agent will run keepsign from {venv}, a virtual environment that isn't "
+            "keepsign's installed tool; if it is deleted or rebuilt, the agent stops "
+            "working. Install keepsign with `uv tool install` or `pipx install` and run "
+            "its install-agent instead")
+    return warnings
+
+
 def watch_paths(cfg: Config) -> tuple[list[str], list[str]]:
     """The folders to watch (each tool's symlink or file lives in one), in
     order and without repeats, and the labels of tools that couldn't be

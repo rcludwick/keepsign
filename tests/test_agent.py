@@ -154,3 +154,39 @@ def test_an_opt_folder_without_a_cellar_beside_it_isnt_watched(env):
     config.save(Config(tools=[Tool(path=str(tool))]))
     env.run("install-agent")
     assert env.plist()["WatchPaths"] == [str(tool.parent)]
+
+
+def make_venv_script(folder):
+    script = folder / "bin" / "keepsign"
+    script.parent.mkdir(parents=True)
+    script.write_text("#!/bin/sh\n")
+    (folder / "pyvenv.cfg").write_text("home = /x\n")
+    return script
+
+
+def test_install_agent_warns_when_virtual_env_is_set(env, monkeypatch):
+    script = make_venv_script(env.root / "uv" / "tools" / "keepsign")
+    monkeypatch.setattr(sys, "argv", [str(script), "install-agent"])
+    code, _, err = env.run("install-agent", VIRTUAL_ENV=str(env.root / "proj" / ".venv"))
+    assert code == 0
+    assert "VIRTUAL_ENV is set" in err and "isn't keepsign's installed tool" not in err
+
+
+def test_install_agent_warns_about_a_project_venv(env, monkeypatch):
+    script = make_venv_script(env.root / "proj" / ".venv")
+    monkeypatch.setattr(sys, "argv", [str(script), "install-agent"])
+    code, _, err = env.run("install-agent")
+    assert code == 0 and "isn't keepsign's installed tool" in err
+    assert "uv tool install" in err
+
+
+def test_install_agent_is_quiet_about_the_installed_tool(env, monkeypatch):
+    for tool_dir in (env.root / "uv" / "tools" / "keepsign", env.root / "pipx" / "venvs" / "keepsign"):
+        script = make_venv_script(tool_dir)
+        link = env.brew / "bin" / "keepsign"
+        if link.is_symlink():
+            link.unlink()
+        link.symlink_to(script)
+        monkeypatch.setattr(sys, "argv", [str(link), "install-agent"])
+        code, _, err = env.run("install-agent")
+        assert code == 0 and "venv" not in err.lower() and "VIRTUAL_ENV" not in err

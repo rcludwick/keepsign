@@ -311,6 +311,8 @@ def cmd_sign(args, cfg: Config) -> int:
 
 
 def cmd_install_agent(args, cfg: Config) -> int:
+    for w in agent.environment_warnings(agent.program_arguments()):
+        err(f"warning: {w}")
     ok, messages, missing = agent.install(cfg)
     for m in messages:
         print(m)
