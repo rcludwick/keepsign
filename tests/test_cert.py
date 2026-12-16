@@ -38,11 +38,22 @@ def test_make_cert_writes_the_extensions_codesigning_needs(env, monkeypatch):
 
 
 def test_make_cert_refuses_an_existing_identity(env):
-    env.identities((SHA1, IDENTITY), untrusted=True)
+    env.identities((SHA1, IDENTITY))
     code, _, err = env.run("make-cert")
-    assert code == 1 and "already in the keychain" in err
+    assert code == 1 and "already in the keychain" in err and "--force" in err
     assert f"security delete-identity -Z {SHA1}" in err
     assert env.calls("openssl") == [] and len(env.calls("security")) == 1
+
+
+def test_make_cert_on_an_untrusted_identity_says_to_delete_it_first(env):
+    """An earlier make-cert that stopped before the trust step: --force would
+    only add a second identity, so the advice is to delete this one."""
+    env.identities((SHA1, IDENTITY), untrusted=True)
+    code, _, err = env.run("make-cert")
+    assert code == 1 and "doesn't trust" in err
+    assert f"security delete-identity -Z {SHA1}" in err
+    assert "--force" not in err
+    assert env.calls("openssl") == []
 
 
 def test_make_cert_force_makes_another(env):

@@ -95,21 +95,30 @@ def run_bounded(argv: list[str], timeout: float, what: str | None = None, cwd: s
 _IDENTITY_LINE = re.compile(r'^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+"(.*)"')
 
 
+def find_identities_with_trust(name: str, timeout: float) -> list[tuple[str, bool]]:
+    """Like :func:`find_identities`, with whether macOS trusts each one (it
+    is listed again under "Valid identities only")."""
+    r = run_bounded([security_cmd(), "find-identity", "-p", "codesigning"], timeout,
+                    "security find-identity")
+    found: dict[str, bool] = {}
+    valid_section = False
+    for line in r.stdout.splitlines():
+        if "Valid identities only" in line:
+            valid_section = True
+            continue
+        m = _IDENTITY_LINE.match(line)
+        if m and m.group(2) == name:
+            h = m.group(1).lower()
+            found[h] = found.get(h, False) or valid_section
+    return list(found.items())
+
+
 def find_identities(name: str, timeout: float) -> list[str]:
     """The SHA-1s (lower case) of every code-signing identity in the keychain
     whose name is exactly ``name``, in the order security lists them, each
     once. ``find-identity`` runs without ``-v``, so an identity macOS doesn't
     trust yet still counts: codesign can sign with it."""
-    r = run_bounded([security_cmd(), "find-identity", "-p", "codesigning"], timeout,
-                    "security find-identity")
-    hashes: list[str] = []
-    for line in r.stdout.splitlines():
-        m = _IDENTITY_LINE.match(line)
-        if m and m.group(2) == name:
-            h = m.group(1).lower()
-            if h not in hashes:
-                hashes.append(h)
-    return hashes
+    return [h for h, _ in find_identities_with_trust(name, timeout)]
 
 
 # ------------------------------------------------------------------ the files

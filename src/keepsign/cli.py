@@ -12,7 +12,7 @@ from keepsign import config as config_mod
 from keepsign.config import Config, ConfigError, Tool
 from keepsign.signing import (
     Refused, Timeout, check_location, check_signable, describe_signature, find_identities,
-    is_signed_with, resolve, sign,
+    find_identities_with_trust, is_signed_with, resolve, sign,
 )
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
@@ -48,9 +48,17 @@ def lookup_identity(cfg: Config) -> str | None:
 def cmd_make_cert(args, cfg: Config) -> int:
     name = args.name or cfg.identity
     try:
-        existing = find_identities(name, cfg.timeout)
+        found = find_identities_with_trust(name, cfg.timeout)
     except Timeout as e:
         err(str(e))
+        return EXIT_FAILED
+    existing = [h for h, _ in found]
+    untrusted = [h for h, trusted in found if not trusted]
+    if untrusted and not args.force:
+        err(f'a code-signing identity called "{name}" is in the keychain, but macOS '
+            "doesn't trust it (an earlier make-cert probably stopped before the trust "
+            f"step). Delete it first, then run `keepsign make-cert` again: "
+            + "; ".join(delete_hint(h) for h in untrusted))
         return EXIT_FAILED
     if existing and not args.force:
         err(f'a code-signing identity called "{name}" is already in the keychain '
