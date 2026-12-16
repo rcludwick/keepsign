@@ -58,3 +58,19 @@ def test_pinned_identifier_is_the_name_as_written():
     assert Tool(name="python3").pinned_identifier == "python3"
     assert Tool(path="/opt/x/bin/vfkit").pinned_identifier == "vfkit"
     assert Tool(name="uv", identifier="astral-uv").pinned_identifier == "astral-uv"
+
+
+def test_the_guard_stops_a_command_without_fakes(env, monkeypatch):
+    from keepsign.signing import run_bounded
+    monkeypatch.delenv("KEEPSIGN_CODESIGN")
+    with pytest.raises(pytest.fail.Exception, match="KEEPSIGN_CODESIGN is not set"):
+        run_bounded([str(env.bin / "codesign"), "-dv", "x"], 5)
+    monkeypatch.setenv("KEEPSIGN_CODESIGN", "/usr/bin/codesign")
+    with pytest.raises(pytest.fail.Exception, match="outside the test's temp folder"):
+        run_bounded([str(env.bin / "codesign"), "-dv", "x"], 5)
+
+
+def test_the_guard_stops_a_test_without_the_env_fixture():
+    from keepsign.signing import run_bounded
+    with pytest.raises(pytest.fail.Exception, match="refusing to run"):
+        run_bounded(["/usr/bin/true"], 5)

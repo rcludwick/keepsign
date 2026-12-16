@@ -210,7 +210,47 @@ def env(tmp_path, monkeypatch, capsys) -> Env:
     monkeypatch.setenv("KEEPSIGN_SECURITY", str(fakes / "security"))
     monkeypatch.setenv("KEEPSIGN_OPENSSL", str(fakes / "openssl"))
     monkeypatch.setenv("KEEPSIGN_LAUNCHCTL", str(fakes / "launchctl"))
+    monkeypatch.setenv("KEEPSIGN_STATE", str(root / "state"))
     tmp = root / "tmp"
     tmp.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(tmp))
     return e
+
+
+SEAMS = ("KEEPSIGN_CODESIGN", "KEEPSIGN_SECURITY", "KEEPSIGN_OPENSSL", "KEEPSIGN_LAUNCHCTL",
+         "KEEPSIGN_LAUNCH_AGENTS", "KEEPSIGN_CONFIG", "KEEPSIGN_STATE")
+REAL_COMMANDS = {"/usr/bin/codesign", "/usr/bin/security", "/usr/bin/openssl", "/bin/launchctl",
+                 "codesign", "security", "launchctl"}
+
+
+def seam_problems(tmp_root: Path) -> list[str]:
+    """What is wrong with the test seams: each must be set and point inside
+    the test's temp folder, and so must HOME."""
+    problems = []
+    for name in SEAMS + ("HOME",):
+        value = os.environ.get(name)
+        if not value:
+            problems.append(f"{name} is not set")
+        elif not Path(value).resolve().is_relative_to(tmp_root.resolve()):
+            problems.append(f"{name}={value} is outside the test's temp folder")
+    return problems
+
+
+@pytest.fixture(autouse=True)
+def guard_real_commands(tmp_path, monkeypatch):
+    """Fail the test if keepsign tries to run a command while any seam isn't
+    pointing at a fake (or names one of the real tools)."""
+    import subprocess
+    real_popen = subprocess.Popen
+
+    class GuardedPopen(real_popen):
+        def __init__(self, argv, *a, **kw):
+            problems = seam_problems(tmp_path)
+            if str(argv[0]) in REAL_COMMANDS:
+                problems.append(f"it would run the real {argv[0]}")
+            if problems:
+                pytest.fail("refusing to run " + " ".join(map(str, argv)) + ": "
+                            + "; ".join(problems), pytrace=False)
+            super().__init__(argv, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "Popen", GuardedPopen)
