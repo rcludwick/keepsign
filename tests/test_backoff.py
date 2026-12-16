@@ -273,3 +273,31 @@ def test_failures_for_tools_no_longer_listed_are_pruned(env):
                          "uv": {"path": "/y", "time": time.time()}})
     env.run("sign")
     assert "gone" not in state.load_failures()
+
+
+def test_codesign_missing_isnt_blamed_on_the_state_folder(env):
+    setup(env)
+    code, _, err = env.run("sign", KEEPSIGN_CODESIGN=str(env.root / "no-such-codesign"))
+    assert code == 1 and "no-such-codesign" in err
+    assert "state folder" not in err
+
+
+def test_an_os_error_during_the_pass_gets_its_own_message(env, monkeypatch):
+    setup(env)
+    import keepsign.cli as cli_mod
+
+    def boom(*a, **kw):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(cli_mod, "sign_pass", boom)
+    code, _, err = env.run("sign")
+    assert code == 1 and "No space left on device" in err
+    assert "state folder" not in err
+
+
+def test_a_state_folder_that_cant_be_made_says_so(env, monkeypatch):
+    setup(env)
+    blocker = env.root / "state-file"
+    blocker.write_text("")
+    code, _, err = env.run("sign", KEEPSIGN_STATE=str(blocker / "sub"))
+    assert code == 1 and "can't use the state folder" in err

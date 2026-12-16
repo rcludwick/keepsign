@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import shlex
 import stat
@@ -236,17 +237,24 @@ def cmd_sign(args, cfg: Config) -> int:
     if not cfg.tools:
         note("no tools listed; add one with `keepsign add <name or path>`")
         return EXIT_OK
-    try:
-        with state.sign_lock() as have_lock:
-            if not have_lock:
-                if args.auto:
-                    return EXIT_OK  # the run in progress covers it
-                fail("another `keepsign sign` is running; try again when it has finished")
-                return EXIT_FAILED
+    with contextlib.ExitStack() as stack:
+        # Only an error from taking the lock (making the state folder, opening
+        # the lock file) is the state folder's fault.
+        try:
+            have_lock = stack.enter_context(state.sign_lock())
+        except OSError as e:
+            fail(f"can't use the state folder {state.state_dir()}: {e}")
+            return EXIT_FAILED
+        if not have_lock:
+            if args.auto:
+                return EXIT_OK  # the run in progress covers it
+            fail("another `keepsign sign` is running; try again when it has finished")
+            return EXIT_FAILED
+        try:
             return sign_pass(args, cfg, note, change, fail)
-    except OSError as e:
-        fail(f"can't use the state folder {state.state_dir()}: {e}")
-        return EXIT_FAILED
+        except OSError as e:
+            fail(str(e))
+            return EXIT_FAILED
 
 
 def file_stamp(path: str) -> list[int] | None:
