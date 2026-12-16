@@ -356,3 +356,18 @@ def test_status_without_an_identity(env):
     code, out, _ = env.run("status")
     assert code == 0 and "not in the keychain" in out
     assert "needs signing: yes (once there is an identity)" in out
+
+
+def test_a_framework_python_is_refused(env):
+    """Homebrew's python3 is a stub inside Python.framework that execs
+    Python.app; signing the stub would change nothing."""
+    stub = (env.brew / "Cellar" / "python@3.13" / "3.13.1" / "Frameworks" / "Python.framework"
+            / "Versions" / "3.13" / "bin" / "python3.13")
+    stub.parent.mkdir(parents=True)
+    stub.write_bytes(MACHO)
+    stub.chmod(0o755)
+    (env.brew / "bin" / "python3").symlink_to(stub)
+    code, _, err = env.run("add", "python3")
+    assert code == 2
+    assert "inside Python.framework" in err and "Python.app" in err and "uv-managed Python" in err
+    assert not env.config.exists()

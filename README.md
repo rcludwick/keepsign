@@ -173,11 +173,15 @@ A path is stored as an absolute path, and it may be a symlink too.
 
 Some more examples:
 
-- **Python.** The Pythons that uv installs are plain binaries, and
-  `uv python install 3.13` puts a `python3.13` link in `~/.local/bin`, so
-  `keepsign add python3.13` works. Homebrew's Python is a framework build
-  that runs its interpreter from inside a `Python.app` bundle, which
-  keepsign v0.1 doesn't sign (see [What keepsign refuses](#what-keepsign-refuses)).
+- **Python.** The Pythons that uv installs live in
+  `~/.local/share/uv/python/`, and each one is a single file keepsign can
+  sign. `uv python install 3.13` also puts a `python3.13` link to it in
+  `~/.local/bin`, so `keepsign add python3.13` works. Homebrew's Python is
+  different: its `python3` leads to a small stub inside `Python.framework`
+  that starts the real interpreter from a `Python.app` bundle inside the
+  framework, and macOS gives the permission to that bundle. Signing the stub
+  would change nothing, and keepsign v0.1 doesn't sign bundles, so keepsign
+  refuses it (see [What keepsign refuses](#what-keepsign-refuses)).
 - **podman's `vfkit`.** podman starts its virtual machines with a helper
   called `vfkit`, and it is `vfkit` that touches your disk images. Find it
   with `brew list podman | grep vfkit` (or `brew list vfkit` if it is its
@@ -334,6 +338,9 @@ point.
   symlink. `--force` doesn't change this.
 - Anything inside an `.app` bundle. An app's nested code has to be signed
   from the inside out, which v0.1 doesn't do.
+- Anything inside a `.framework` folder, such as Homebrew's Python. A
+  framework's programs are usually stubs that start an app bundle inside
+  the framework, and macOS asks about that bundle, not the stub.
 - Files that aren't Mach-O binaries, such as the small Python scripts pip
   makes for console commands. macOS asks about the program that runs a
   script, not the script, so signing the script would change nothing; sign

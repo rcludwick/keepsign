@@ -129,6 +129,14 @@ def in_app_bundle(path: str) -> bool:
     return any(part.endswith(".app") for part in Path(path).parts[:-1]) or path.endswith(".app")
 
 
+def in_framework(path: str) -> str | None:
+    """The name of the ``*.framework`` folder ``path`` is inside, or None."""
+    for part in Path(path).parts[:-1]:
+        if part.endswith(".framework"):
+            return part
+    return None
+
+
 def is_macho(path: str) -> bool:
     try:
         with open(path, "rb") as f:
@@ -155,6 +163,13 @@ def check_location(path: str) -> None:
     if in_app_bundle(path):
         raise Refused(f"{path} is inside an .app bundle; keepsign doesn't sign app bundles "
                       "(their nested code has to be signed inside out)")
+    framework = in_framework(path)
+    if framework:
+        raise Refused(f"{path} is inside {framework}. A framework's programs are usually "
+                      "stubs that start an app bundle inside it (Homebrew's Python starts "
+                      "Python.framework/.../Python.app), and macOS gives the permission to "
+                      "that bundle, which keepsign v0.1 doesn't sign. For Python, use a "
+                      "uv-managed Python instead: it is a single file keepsign can sign")
 
 
 def check_signable(given: str, real: str) -> None:
